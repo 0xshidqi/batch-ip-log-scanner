@@ -1,0 +1,10 @@
+line_number,raw_input,status,version,normalized_ip,network,category
+1,192.168.1.45,Valid,IPv4,192.168.1.45,192.168.1.45/32,Private
+2,8.8.8.8,Valid,IPv4,8.8.8.8,8.8.8.8/32,Public (Global)
+3,999.168.1.10,Invalid,N/A,N/A,N/A,Malformed IP
+4,2001:0db8:0000:0000:0000:0000:0000:0001,Valid,IPv6,2001:db8::1,2001:db8::1/128,Private
+5,127.0.0.1,Valid,IPv4,127.0.0.1,127.0.0.1/32,Loopback
+5,::1,Valid,IPv6,::1,::1/128,Loopback
+6,10.20.30.0/24,Valid,IPv4,10.20.30.0,10.20.30.0/24,Private
+7,256.300.1.5,Invalid,N/A,N/A,N/A,Malformed IP
+8,fe80::1a2b:3c4d:5e6f,Valid,IPv6,fe80::1a2b:3c4d:5e6f,fe80::1a2b:3c4d:5e6f/128,Link-Local

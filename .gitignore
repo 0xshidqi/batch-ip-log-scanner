@@ -1,0 +1,4 @@
+__pycache__/
+*.pyc
+/ip_scan_report.*
+build_report.*

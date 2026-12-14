@@ -1,6 +1,6 @@
 """
 Batch IP Validator & Log Scanner - IPv4/IPv6 Address Application
-Project Activity 3 - Cisco Networking Academy (Social Coding)
+Project Activity 3 & 4 - Cisco Networking Academy (Social Coding, Automated Testing)
 
 Description:
     Reads a text or server log file, extracts and validates IPv4 and IPv6 addresses,
@@ -8,12 +8,25 @@ Description:
     prints a summary to the console, and exports the results to a CSV report.
 
 Usage:
-    python3 ip_log_scanner.py <input_file> [output_csv]
-    Example: python3 ip_log_scanner.py sample_network.log ip_report.csv
+    python3 ip_log_scanner.py <input_file> [output] [options]
+
+    Examples:
+        python3 ip_log_scanner.py sample_network.log ip_report.csv
+        python3 ip_log_scanner.py sample_network.log report.json --format json
+        python3 ip_log_scanner.py sample_network.log --only invalid --unique
+        python3 ip_log_scanner.py sample_network.log --fail-on-invalid   # exit code 2 if invalid IPs found
+
+Exit codes:
+    0 = success, 1 = input error (file not found), 2 = invalid IPs found (--fail-on-invalid)
+
+Tests:
+    python3 -m unittest discover -s tests -v
 """
 
+import argparse
 import csv
 import ipaddress
+import json
 import os
 import re
 import sys
@@ -85,6 +98,26 @@ def validate_ip_token(token: str) -> dict:
         }
 
 
+def extract_candidates(line: str) -> list:
+    """
+    Extracts IPv4/IPv6 candidate tokens from one line of text.
+
+    Timestamps such as 08:15:22 look like IPv6 to the regex, so they are filtered out here.
+
+    Args:
+        line (str): A single line from a log file.
+
+    Returns:
+        list[str]: Candidate IP tokens (not yet validated), in order of appearance.
+    """
+    tokens = []
+    for token in IP_CANDIDATE_PATTERN.findall(line):
+        if token.count(":") == 2 and all(part.isdigit() for part in token.split(":")):
+            continue
+        tokens.append(token)
+    return tokens
+
+
 def scan_file(filepath: str) -> list:
     """
     Reads a file line by line, extracts IP candidates, and validates each entry.
@@ -102,17 +135,58 @@ def scan_file(filepath: str) -> list:
             if not stripped or stripped.startswith("#"):
                 continue
 
-            # Find all IP-like tokens in the current log line
-            matches = IP_CANDIDATE_PATTERN.findall(stripped)
-            for token in matches:
-                # Ignore false positives like bare "::" or timestamps (e.g., 12:30:45)
-                if token.count(":") == 2 and all(part.isdigit() for part in token.split(":")):
-                    continue
+            for token in extract_candidates(stripped):
                 record = validate_ip_token(token)
                 record["line_number"] = line_num
                 results.append(record)
 
     return results
+
+
+def filter_results(results: list, only: str = "all", version: str = "all") -> list:
+    """
+    Filters scan results by validation status and/or IP version. (Backlog feature F2)
+
+    Args:
+        results (list[dict]): Records from scan_file().
+        only (str): "all", "valid", or "invalid".
+        version (str): "all", "4", or "6". Invalid records have no version and are
+            kept only when version == "all".
+
+    Returns:
+        list[dict]: Filtered records (original order preserved).
+    """
+    filtered = results
+    if only != "all":
+        wanted = only.capitalize()
+        filtered = [r for r in filtered if r["status"] == wanted]
+    if version != "all":
+        filtered = [r for r in filtered if r["version"] == f"IPv{version}"]
+    return filtered
+
+
+def deduplicate_results(results: list) -> list:
+    """
+    Keeps only the first occurrence of each IP. (Backlog feature F3)
+
+    Valid IPs are compared by their normalized form (so 2001:0db8::0001 and
+    2001:db8::1 count as the same address); invalid tokens by their raw text.
+
+    Args:
+        results (list[dict]): Records from scan_file().
+
+    Returns:
+        list[dict]: Records with duplicates removed (original order preserved).
+    """
+    seen = set()
+    unique = []
+    for record in results:
+        key = record["normalized_ip"] if record["status"] == "Valid" else record["raw_input"]
+        if key in seen:
+            continue
+        seen.add(key)
+        unique.append(record)
+    return unique
 
 
 def export_to_csv(results: list, output_path: str) -> None:
@@ -138,6 +212,19 @@ def export_to_csv(results: list, output_path: str) -> None:
         writer.writerows(results)
 
 
+def export_to_json(results: list, output_path: str) -> None:
+    """
+    Exports the scan results to a JSON file. (Backlog feature F1)
+
+    Args:
+        results (list[dict]): Validated IP records.
+        output_path (str): Destination JSON file path.
+    """
+    with open(output_path, "w", encoding="utf-8") as jsonfile:
+        json.dump(results, jsonfile, indent=2, ensure_ascii=False)
+        jsonfile.write("\n")
+
+
 def print_summary(results: list, input_file: str, output_csv: str) -> None:
     """Prints a concise summary report of the scan to the terminal."""
     total = len(results)
@@ -160,28 +247,79 @@ def print_summary(results: list, input_file: str, output_csv: str) -> None:
     print("\nBreakdown by Category (Valid IPs):")
     for cat, count in category_counts.most_common():
         print(f"  - {cat:<18}: {count}")
-    print(f"\nDetailed CSV report saved to: {output_csv}")
+    print(f"\nDetailed report saved to: {output_csv}")
     print("==============================================\n")
 
 
-def main() -> None:
-    """Main entry point for CLI execution."""
-    if len(sys.argv) < 2:
-        print("Usage: python3 ip_log_scanner.py <input_file> [output_csv]")
-        print("Example: python3 ip_log_scanner.py sample_network.log ip_report.csv")
-        sys.exit(1)
+def build_parser() -> argparse.ArgumentParser:
+    """Builds the command-line argument parser."""
+    parser = argparse.ArgumentParser(
+        description="Scan a log file for IPv4/IPv6 addresses, validate and classify them."
+    )
+    parser.add_argument("input_file", help="Path to the .log / .txt file to scan")
+    parser.add_argument(
+        "output",
+        nargs="?",
+        default=None,
+        help="Output report path (default: ip_scan_report.<format>)",
+    )
+    parser.add_argument(
+        "--format", choices=["csv", "json"], default="csv", help="Report format (default: csv)"
+    )
+    parser.add_argument(
+        "--only", choices=["all", "valid", "invalid"], default="all",
+        help="Only report valid or invalid IPs (default: all)",
+    )
+    parser.add_argument(
+        "--version", choices=["all", "4", "6"], default="all",
+        help="Only report IPv4 or IPv6 addresses (default: all)",
+    )
+    parser.add_argument(
+        "--unique", action="store_true", help="Report each distinct IP only once"
+    )
+    parser.add_argument(
+        "--fail-on-invalid", action="store_true",
+        help="Exit with code 2 if any invalid IP is found (useful in CI pipelines)",
+    )
+    return parser
 
-    input_file = sys.argv[1]
-    output_csv = sys.argv[2] if len(sys.argv) >= 3 else "ip_scan_report.csv"
 
-    if not os.path.isfile(input_file):
-        print(f"[ERROR] File not found: {input_file}")
-        sys.exit(1)
+def main(argv=None) -> int:
+    """
+    Main entry point for CLI execution.
 
-    results = scan_file(input_file)
-    export_to_csv(results, output_csv)
-    print_summary(results, input_file, output_csv)
+    Args:
+        argv (list[str] | None): Arguments (defaults to sys.argv[1:]); injectable for tests.
+
+    Returns:
+        int: Process exit code (0 ok, 1 input error, 2 invalid IPs found with --fail-on-invalid).
+    """
+    args = build_parser().parse_args(argv)
+
+    if not os.path.isfile(args.input_file):
+        print(f"[ERROR] File not found: {args.input_file}")
+        return 1
+
+    output_path = args.output or f"ip_scan_report.{args.format}"
+
+    results = scan_file(args.input_file)
+    # Computed before filtering so --fail-on-invalid always reflects the whole file.
+    has_invalid = any(r["status"] == "Invalid" for r in results)
+
+    results = filter_results(results, only=args.only, version=args.version)
+    if args.unique:
+        results = deduplicate_results(results)
+
+    if args.format == "json":
+        export_to_json(results, output_path)
+    else:
+        export_to_csv(results, output_path)
+    print_summary(results, args.input_file, output_path)
+
+    if args.fail_on_invalid and has_invalid:
+        return 2
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

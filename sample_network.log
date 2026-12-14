@@ -1,0 +1,8 @@
+2026-12-14 08:15:22 INFO  Connection accepted from 192.168.1.45
+2026-12-14 08:16:01 INFO  DNS query forwarded to 8.8.8.8
+2026-12-14 08:17:10 WARN  Invalid packet source 999.168.1.10
+2026-12-14 08:18:05 INFO  IPv6 client connected: 2001:0db8:0000:0000:0000:0000:0000:0001
+2026-12-14 08:19:40 INFO  Local health check from 127.0.0.1 and ::1
+2026-12-14 08:20:11 INFO  Subnet allocated: 10.20.30.0/24
+2026-12-14 08:21:00 ERROR Malformed host address 256.300.1.5
+2026-12-14 08:22:18 INFO  Link-local neighbor fe80::1a2b:3c4d:5e6f
